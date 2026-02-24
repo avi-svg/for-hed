@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="he">
+
+<head>
+    <meta charset="UTF-8">
+    <title>מערכת חלוקת תורנויות חכמה</title>
+
+    <style>
+        body {
+            overflow-y: auto;
+            height: 100vh;
+            direction: rtl;
+            font-family: Arial, sans-serif;
+
+            overscroll-behavior: contain;
+            /* 👈 מונע "תקיעות" בגלילה */
+        }
+
+        .group-column {
+            max-height: 300px;
+            overflow-y: auto;
+
+            scroll-behavior: smooth;
+            /* 👈 גלילה נעימה */
+        }
+
+        html {
+            scroll-behavior: smooth;
+
+        }
+
+        h1 {
+            text-align: center;
+        }
+
+        .controls,
+        .day-box {
+            background: white;
+            padding: 15px;
+            border-radius: 10px;
+            box-shadow: 0 0 8px rgba(0, 0, 0, 0.1);
+            margin-bottom: 20px;
+        }
+
+        .columns {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+
+        .person {
+            background: #e8f0ff;
+            padding: 6px;
+            margin: 5px 0;
+            border-radius: 6px;
+            display: flex;
+            gap: 5px;
+            cursor: grab;
+        }
+
+        .person.dragging {
+            opacity: 0.5;
+        }
+
+        .person input {
+            flex: 1;
+            border: none;
+            background: transparent;
+        }
+
+        button {
+            display: block;
+            margin: 10px auto;
+            padding: 8px 16px;
+            background: #4a6cf7;
+            border: none;
+            color: white;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #3451d1;
+        }
+
+        .container {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 20px;
+        }
+
+        .group-output {
+            background: #e8f0ff;
+            padding: 10px;
+            margin: 8px 0;
+            border-radius: 6px;
+            min-height: 60px;
+
+            touch-action: pan-y;
+        }
+
+        .group-output.drag-over {
+            outline: 2px dashed #4a6cf7;
+        }
+
+        .schedule-person {
+            cursor: grab;
+        }
+
+        .schedule-person:active {
+            cursor: grabbing;
+        }
+
+        .schedule-person {
+            padding: 6px;
+            margin: 3px 0;
+            background: white;
+            border-radius: 6px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 6px;
+            cursor: grab;
+        }
+
+        .schedule-person:hover {
+            background: #f0f4ff;
+        }
+
+        .duplicate-btn {
+            background: #4a6cf7;
+            border: none;
+            color: white;
+            border-radius: 4px;
+            cursor: pointer;
+            padding: 2px 6px;
+            font-size: 12px;
+        }
+
+        .duplicate-btn:hover {
+            background: #3451d1;
+        }
+
+        .person-actions {
+            display: flex;
+            gap: 4px;
+        }
+
+        .remove-btn {
+            background: #ff4d4d;
+            border: none;
+            color: white;
+            border-radius: 4px;
+            cursor: pointer;
+            padding: 2px 6px;
+            font-size: 12px;
+        }
+
+        .remove-btn:hover {
+            background: #d93636;
+        }
+
+        @media print {
+            body {
+                background: white;
+                margin: 0;
+                direction: rtl;
+                font-family: Arial, sans-serif;
+            }
+
+            button,
+            .controls {
+                display: none !important;
+            }
+
+            /* מסתיר את הטקסט "שבוע X:" */
+            .group-output strong {
+                display: none !important;
+            }
+
+            /* הופך את שדה התאריך לטקסט */
+            .week-date {
+                border: none !important;
+                background: transparent !important;
+                font-size: 14px;
+                font-weight: bold;
+                padding: 0;
+            }
+
+            input {
+                border: none;
+                background: transparent;
+                direction: rtl;
+                text-align: right;
+            }
+
+            .day-box {
+                box-shadow: none;
+                border: 1px solid #ccc;
+                page-break-inside: avoid;
+            }
+
+            .group-output {
+                background: white;
+                border: 1px solid #ddd;
+            }
+        }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+</head>
+
+<body>
+
+    <h1>חלוקת תורנויות חודשית חכמה</h1>
+
+    <div class="controls">
+        <h3 style="text-align:center;">ניהול קבוצות (גרור בין הקבוצות)</h3>
+
+        <div class="columns">
+            <div class="group-column" id="groupA" ondragover="allowDrop(event)" ondrop="drop(event)">
+                <h4>קבוצה A</h4>
+            </div>
+
+            <div class="group-column" id="groupB" ondragover="allowDrop(event)" ondrop="drop(event)">
+                <h4>קבוצה B</h4>
+            </div>
+        </div>
+
+        <button onclick="addPerson('A')">➕ הוסף ל-A</button>
+        <button onclick="addPerson('B')">➕ הוסף ל-B</button>
+        <button onclick="shufflePeople()">🔀 ערבב אנשים</button>
+        <input type="file" id="excelFile" accept=".xlsx, .xls" style="display:none">
+        <button onclick="document.getElementById('excelFile').click()">
+            📂 טען קובץ אקסל
+        </button>
+    </div>
+
+    <button onclick="generateSchedule()">צור חלוקה חדשה</button>
+    <!-- <button onclick="addWeek()">➕ שבוע</button> -->
+    <button onclick="window.print()">🖨 הדפס חלוקה</button>
+
+    <div class="container">
+        <div class="day-box">
+            <h2>תורנות יום ראשון</h2>
+            <div id="sunday"></div>
+        </div>
+
+        <div class="day-box">
+            <h2>תורנות יום שלישי</h2>
+            <div id="tuesday"></div>
+        </div>
+    </div>
+
+    <script>
+
+        const MAX_GROUP_SIZE = 4; // לא יעלה מעל 5
+        const MIN_DUTIES = 2;
+        const GROUP_SIZE = 4;
+        const WEEKS = 5;
+
+        let draggedSchedulePerson = null;
+
+
+        function removeSchedulePerson(e) {
+            e.stopPropagation();
+            this.parentElement.parentElement.remove();
+        }
+
+        function duplicateByButton(e) {
+            e.stopPropagation();
+
+            const personDiv = this.closest(".schedule-person"); // 🔥 הפתרון הנכון
+            const clone = personDiv.cloneNode(true);
+
+            clone.id = "sp_" + Math.random().toString(36).substr(2, 9);
+
+            // חיבור אירועים מחדש
+            clone.addEventListener("dragstart", dragStartSchedule);
+            clone.addEventListener("dragend", dragEndSchedule);
+
+            clone.querySelector(".duplicate-btn")
+                .addEventListener("click", duplicateByButton);
+
+            clone.querySelector(".remove-btn")
+                .addEventListener("click", removeSchedulePerson);
+
+            personDiv.parentElement.appendChild(clone);
+        }
+
+
+        function duplicateSchedulePerson(e) {
+            // למנוע גרירה בזמן קליק
+            if (this.classList.contains("dragging")) return;
+
+            const clone = this.cloneNode(true);
+
+            clone.id = "sp_" + Math.random().toString(36).substr(2, 9);
+
+            clone.addEventListener("dragstart", dragStartSchedule);
+            clone.addEventListener("dragend", dragEndSchedule);
+            clone.addEventListener("click", duplicateSchedulePerson);
+
+            this.parentElement.appendChild(clone);
+        }
+
+
+        function addWeek() {
+            WEEKS++;
+            generateSchedule();
+        }
+
+        function dragStartSchedule(e) {
+            draggedSchedulePerson = this;
+            this.classList.add("dragging");
+        }
+
+        function dragEndSchedule() {
+            this.classList.remove("dragging");
+        }
+
+        function allowDropSchedule(e) {
+            e.preventDefault();
+            this.classList.add("drag-over");
+        }
+
+        function leaveDropSchedule() {
+            this.classList.remove("drag-over");
+        }
+
+        function dropSchedule(e) {
+            e.preventDefault();
+            this.classList.remove("drag-over");
+
+            if (draggedSchedulePerson) {
+                this.appendChild(draggedSchedulePerson);
+            }
+        }
+
+
+
+        document.getElementById("excelFile").addEventListener("change", handleExcel);
+
+        function handleExcel(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+
+            reader.onload = function (evt) {
+                const data = new Uint8Array(evt.target.result);
+                const workbook = XLSX.read(data, { type: "array" });
+
+                const sheet = workbook.Sheets[workbook.SheetNames[0]];
+                const json = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+
+                importFromExcel(json);
+            };
+
+            reader.readAsArrayBuffer(file);
+        }
+
+        function importFromExcel(rows) {
+
+            let groupA = [];
+            let groupB = [];
+
+            rows.forEach(row => {
+                if (row[0]) groupA.push(row[0].toString().trim());
+                if (row[1]) groupB.push(row[1].toString().trim());
+            });
+
+            rebuildGroup("A", groupA);
+            rebuildGroup("B", groupB);
+        }
+
+
+        function addPerson(group, name = "") {
+            const container = document.getElementById("group" + group);
+
+            const div = document.createElement("div");
+            div.className = "person";
+            div.draggable = true;
+            div.id = "p_" + Math.random().toString(36).substr(2, 9);
+
+            div.innerHTML = `
+        <input type="text" placeholder="שם..." value="${name}">
+        <button onclick="this.parentElement.remove()">❌</button>
+    `;
+
+            div.addEventListener("dragstart", dragStart);
+            div.addEventListener("dragend", dragEnd);
+
+            container.appendChild(div);
+        }
+
+        function getPeople() {
+            const groupA = [...document.querySelectorAll("#groupA .person input")]
+                .map(i => i.value.trim())
+                .filter(Boolean);
+
+            const groupB = [...document.querySelectorAll("#groupB .person input")]
+                .map(i => i.value.trim())
+                .filter(Boolean);
+
+            return { groupA, groupB };
+        }
+
+        // ===================
+        // Drag & Drop
+        // ===================
+
+        let dragged = null;
+
+        function dragStart(e) {
+            dragged = this;
+            this.classList.add("dragging");
+        }
+
+        function dragEnd() {
+            this.classList.remove("dragging");
+        }
+
+        function allowDrop(e) {
+            e.preventDefault();
+        }
+
+        function drop(e) {
+            e.preventDefault();
+            if (dragged) {
+                e.currentTarget.appendChild(dragged);
+            }
+        }
+
+        // ===================
+        // ערבוב
+        // ===================
+
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+        }
+
+        function shufflePeople() {
+            const { groupA, groupB } = getPeople();
+
+            shuffleArray(groupA);
+            shuffleArray(groupB);
+
+            rebuildGroup("A", groupA);
+            rebuildGroup("B", groupB);
+        }
+
+        function groupSignature(group) {
+            return [...group].sort().join("|");
+        }
+
+        function similarity(groupA, groupB) {
+            const setA = new Set(groupA);
+            const setB = new Set(groupB);
+
+            let common = 0;
+            setA.forEach(p => {
+                if (setB.has(p)) common++;
+            });
+
+            return common; // כמה אנשים חופפים
+        }
+
+        function rebuildGroup(group, people) {
+            const container = document.getElementById("group" + group);
+            container.innerHTML = `<h4>קבוצה ${group}</h4>`;
+            people.forEach(p => addPerson(group, p));
+        }
+
+
+
+        // ===================
+        // יצירת חלוקה
+        // ===================
+
+        function generateSchedule() {
+
+            let previousGroups = {
+                sunday: [],
+                tuesday: []
+            };
+
+            const { groupA, groupB } = getPeople();
+
+            if (groupA.length === 0 && groupB.length === 0) {
+                alert("יש להזין אנשים");
+                return;
+            }
+
+            const sundayDiv = document.getElementById("sunday");
+            const tuesdayDiv = document.getElementById("tuesday");
+
+            sundayDiv.innerHTML = "";
+            tuesdayDiv.innerHTML = "";
+
+            let assignments = {};
+            let dutyCounter = {};
+            let dutyCount = {}; // כמה תורנויות קיבל החודש
+
+            [...groupA, ...groupB].forEach(p => {
+                assignments[p] = { days: {}, weeks: {} };
+                dutyCounter[p] = 0;
+                dutyCount[p] = 0;
+            });
+
+            function canAssign(person, day, week) {
+                if (assignments[person].days[day]) return false;
+                if (assignments[person].weeks[week]) return false;
+                return true;
+            }
+
+            function getBestCandidate(pool, day, week) {
+                let valid = pool.filter(p => canAssign(p, day, week));
+
+                if (valid.length > 0) {
+                    return valid.sort((a, b) => dutyCounter[b] - dutyCounter[a])[0];
+                }
+
+                return null;
+            }
+
+            const schedule = {
+                sunday: {},
+                tuesday: {}
+            };
+
+            function assignDay(dayName) {
+
+                for (let week = 1; week <= WEEKS; week++) {
+
+                    let bestGroup = null;
+                    let lowestSimilarity = Infinity;
+
+                    // ננסה כמה ניסיונות כדי למצוא קבוצה "שונה"
+                    for (let attempt = 0; attempt < 20; attempt++) {
+
+                        let group = [];
+                        let used = new Set();
+
+                        while (group.length < GROUP_SIZE) {
+
+                            let source = group.length % 2 === 0 ? groupA : groupB;
+                            if (source.length === 0) source = [...groupA, ...groupB];
+
+                            let candidate = getBestCandidate(source, dayName, week);
+
+                            if (!candidate || used.has(candidate)) break;
+
+                            group.push(candidate);
+                            used.add(candidate);
+                        }
+
+                        if (group.length === 0) continue;
+
+                        // חישוב דמיון לקבוצות קודמות
+                        let maxSimilarity = 0;
+
+                        previousGroups[dayName].forEach(prev => {
+                            maxSimilarity = Math.max(
+                                maxSimilarity,
+                                similarity(group, prev)
+                            );
+                        });
+
+                        if (maxSimilarity < lowestSimilarity) {
+                            lowestSimilarity = maxSimilarity;
+                            bestGroup = group;
+                        }
+
+                        // אם אין חפיפה בכלל – מושלם
+                        if (maxSimilarity === 0) break;
+                    }
+
+                    if (!bestGroup) bestGroup = [];
+
+                    // עדכון שיבוץ אמיתי
+                    bestGroup.forEach(candidate => {
+                        assignments[candidate].days[dayName] = true;
+                        assignments[candidate].weeks[week] = true;
+                        dutyCounter[candidate] = 0;
+                        dutyCount[candidate]++;
+                    });
+
+                    for (let person in dutyCounter) {
+                        if (!bestGroup.includes(person)) dutyCounter[person]++;
+                    }
+
+                    schedule[dayName][week] = bestGroup;
+                    previousGroups[dayName].push(bestGroup);
+                }
+            }
+
+            assignDay("sunday");
+            assignDay("tuesday");
+
+            // ============================
+            // השלמת אנשים עם פחות מ־2 תורנויות
+            // ============================
+
+            const MIN_DUTIES = 2;
+
+            // ============================
+            // השלמת אנשים עם פחות מ־2 תורנויות (מפוזר חכם)
+            // ============================
+
+            for (let person in dutyCount) {
+
+                while (dutyCount[person] < MIN_DUTIES) {
+
+                    let possibleSlots = [];
+
+                    for (let day of ["sunday", "tuesday"]) {
+                        for (let week = 1; week <= WEEKS; week++) {
+
+                            if (
+                                canAssign(person, day, week) &&
+                                schedule[day][week].length < MAX_GROUP_SIZE
+                            ) {
+                                possibleSlots.push({ day, week });
+                            }
+                        }
+                    }
+
+                    if (possibleSlots.length === 0) break;
+
+                    // בחירה רנדומלית
+                    const slot = possibleSlots[
+                        Math.floor(Math.random() * possibleSlots.length)
+                    ];
+
+                    schedule[slot.day][slot.week].push(person);
+
+                    assignments[person].days[slot.day] = true;
+                    assignments[person].weeks[slot.week] = true;
+                    dutyCount[person]++;
+                }
+            }
+
+            // ============================
+            // רינדור סופי
+            // ============================
+
+            function renderDay(dayName, container) {
+                for (let week = 1; week <= WEEKS; week++) {
+
+                    let div = document.createElement("div");
+                    div.className = "group-output";
+                    div.ondragover = allowDropSchedule;
+                    div.ondragleave = leaveDropSchedule;
+                    div.ondrop = dropSchedule;
+
+                    let html = `
+    <div style="display:flex;align-items:center;gap:10px;">
+        <strong>שבוע ${week}:</strong>
+        <input type="date" class="week-date">
+    </div>
+    <br>
+`;
+
+                    schedule[dayName][week].forEach(person => {
+                        const id = "sp_" + Math.random().toString(36).substr(2, 9);
+
+                        html += `
+<div class="schedule-person"
+     draggable="true"
+     id="${id}">
+     <span class="person-name">${person}</span>
+
+     <div class="person-actions">
+         <button class="duplicate-btn" title="שכפל">➕</button>
+         <button class="remove-btn" title="הסר">➖</button>
+     </div>
+</div>
+`;
+                    });
+
+                    div.innerHTML = html;
+                    container.appendChild(div);
+                }
+
+                // חיבור אירועי גרירה
+                container.querySelectorAll(".schedule-person").forEach(p => {
+                    p.addEventListener("dragstart", dragStartSchedule);
+                    p.addEventListener("dragend", dragEndSchedule);
+
+                    const dupBtn = p.querySelector(".duplicate-btn");
+                    if (dupBtn) {
+                        dupBtn.addEventListener("click", duplicateByButton);
+                    }
+
+                    const removeBtn = p.querySelector(".remove-btn");
+                    if (removeBtn) {
+                        removeBtn.addEventListener("click", removeSchedulePerson);
+                    }
+                });
+            }
+
+            sundayDiv.innerHTML = "";
+            tuesdayDiv.innerHTML = "";
+
+            renderDay("sunday", sundayDiv);
+            renderDay("tuesday", tuesdayDiv);
+        }
+
+
+
+        generateSchedule();
+
+    </script>
+
+</body>
+
+</html>
